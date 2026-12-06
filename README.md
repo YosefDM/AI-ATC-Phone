@@ -136,9 +136,20 @@ python -m pytest -q tests
 
 ## Deploy
 
-See `deploy/`: `install.sh` (venv, data, systemd service), `ai-atc.service`, and `Caddyfile.snippet`.
+See `deploy/`: `install.sh` (venv, data, systemd services), `ai-atc.service`, and `Caddyfile.snippet`.
 In Twilio, point the number's "A call comes in" webhook (HTTP POST) to `https://<host>/twilio/voice`.
-On the server (check nobody is on a call first: a restart drops it):
+
+**Updates without the console** (after `install.sh` has run once): `tools/deploy.sh` packs the code, uploads it to
+`POST /deploy` (Bearer `DEPLOY_TOKEN` from the server's `.env`, kept locally in the gitignored `.deploy-token`), and
+waits until `/health` reports the new version. On the server, `ai-atc-deploy.path` sees the bundle and the root-owned
+`ai-atc-apply-bundle` installs it (log: `/var/log/ai-atc-deploy.log`, also at `GET /deploy/log`). Uploaded code never
+changes systemd units; only `install.sh` does. Check nobody is on a call first: the install restarts the line.
+
+```bash
+tools/deploy.sh
+```
+
+From the server console instead (also needed for changes to the systemd units):
 
 ```bash
 journalctl -u ai-atc --since "-5 min" --no-pager | tail -5

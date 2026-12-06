@@ -356,3 +356,27 @@ def test_nov25_fixes():
     assert calm and not calm[0]["military"] or calm[0]["distance_nm"] < 20
     c2.fs.emergency = {"what_he_said": "mayday we lost both engines"}
     assert c2.URGENT.search(c2.fs.emergency["what_he_said"])
+
+
+def test_deploy_endpoint(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from atc import server
+    from atc.config import settings
+
+    monkeypatch.setattr(settings, "data_dir", tmp_path)
+    c = TestClient(server.app)  # no lifespan: nothing heavy loads
+    body = b"\x1f\x8b fake bundle"
+    monkeypatch.setattr(settings, "deploy_token", "")
+    assert c.post("/deploy", content=body, headers={"Authorization": "Bearer x"}).status_code == 404  # disabled
+    monkeypatch.setattr(settings, "deploy_token", "s3cret")
+    assert c.post("/deploy", content=body).status_code == 404  # no token
+    assert c.post("/deploy", content=body, headers={"Authorization": "Bearer wrong"}).status_code == 404
+    assert c.get("/deploy/log", headers={"Authorization": "Bearer wrong"}).status_code == 404
+    r = c.post("/deploy", content=body, headers={"Authorization": "Bearer s3cret"})
+    assert r.status_code == 202
+    assert (tmp_path / "incoming" / "bundle.tgz").read_bytes() == body
+    assert not (tmp_path / "incoming" / ".bundle.tmp").exists()
+    assert c.get("/deploy/log", headers={"Authorization": "Bearer s3cret"}).status_code == 200
+    h = c.get("/health").json()
+    assert h["status"] == "ok" and h["version"]

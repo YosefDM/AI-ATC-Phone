@@ -1,0 +1,8 @@
+[Unit]
+Description=Install AI ATC bundles uploaded through POST /deploy
+
+[Path]
+PathExists=/opt/ai-atc-phone/data/incoming/bundle.tgz
+
+[Install]
+WantedBy=multi-user.target

@@ -13,3 +13,5 @@ scratch_*
 data/taxi/
 liveatc_transcripts/
 share/
+.deploy-token
+VERSION

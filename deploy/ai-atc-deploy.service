@@ -1,0 +1,6 @@
+[Unit]
+Description=Install an uploaded AI ATC bundle
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/ai-atc-apply-bundle

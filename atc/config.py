@@ -53,6 +53,7 @@ class Settings:
     # Owners (ALLOWED_CALLERS) can add guest callers from the keypad; ADMIN_TOKEN guards /admin
     max_guests: int = field(default_factory=lambda: int(os.getenv("MAX_GUESTS", "25")))
     admin_token: str = field(default_factory=lambda: os.getenv("ADMIN_TOKEN", ""))
+    deploy_token: str = field(default_factory=lambda: os.getenv("DEPLOY_TOKEN", ""))  # POST /deploy (see deploy/)
     record_calls: bool = field(default_factory=lambda: os.getenv("RECORD_CALLS", "1") not in ("0", "false", "no"))
     keep_recordings: int = field(default_factory=lambda: int(os.getenv("KEEP_RECORDINGS", "150")))
     cockpit_default: bool = field(default_factory=lambda: os.getenv("COCKPIT", "on") not in ("0", "off", "no", "false"))

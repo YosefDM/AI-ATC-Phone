@@ -3,7 +3,9 @@
 POST /twilio/voice   Twilio's incoming-call webhook. Rejects unknown callers (no charge),
                      otherwise answers with TwiML that opens a bidirectional Media Stream.
 WS   /twilio/media   The Media Stream: 8 kHz mu-law audio both ways, plus keypad (dtmf) events.
-GET  /health
+GET  /health         {"status": "ok", "version": ...}
+POST /deploy         Code bundle upload (Bearer DEPLOY_TOKEN); ai-atc-deploy.path installs it as root.
+GET  /deploy/log     Tail of the install log.
 """
 
 from __future__ import annotations
@@ -13,6 +15,8 @@ import hmac
 import json
 import logging
 import logging.handlers
+import os
+from pathlib import Path
 from contextlib import asynccontextmanager
 from xml.sax.saxutils import quoteattr
 
@@ -20,7 +24,7 @@ from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 
 from .call import CallSession, Services
-from .config import settings
+from .config import ROOT, settings
 from .data.airports import get_db
 from .speech.stt import STT
 from .speech.tts import get_tts
@@ -132,9 +136,62 @@ async def admin_guests(request: Request):
                          for n, b, t in request.app.state.svc.store.guests()])
 
 
+def _version() -> str:
+    try:
+        return (ROOT / "VERSION").read_text().strip() or "dev"
+    except OSError:
+        return "dev"
+
+
+VERSION = _version()
+DEPLOY_MAX_BYTES = 20 * 1024 * 1024  # the demo recording alone is ~7 MB
+DEPLOY_LOG = Path("/var/log/ai-atc-deploy.log")
+
+
 @app.get("/health")
 async def health():
-    return PlainTextResponse("ok")
+    return JSONResponse({"status": "ok", "version": VERSION})
+
+
+def _deployer(request: Request) -> None:
+    """Only the holder of DEPLOY_TOKEN; to everyone else these endpoints don't exist."""
+    from fastapi import HTTPException
+
+    auth = request.headers.get("Authorization", "")
+    if not settings.deploy_token or not hmac.compare_digest(auth.encode(), f"Bearer {settings.deploy_token}".encode()):
+        raise HTTPException(status_code=404)
+
+
+@app.post("/deploy")
+async def deploy(request: Request):
+    """Receive a code bundle (tar.gz). The root-owned ai-atc-deploy.path unit installs it within seconds."""
+    from fastapi import HTTPException
+
+    _deployer(request)
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > DEPLOY_MAX_BYTES:
+            raise HTTPException(status_code=413)
+    if not data:
+        raise HTTPException(status_code=400)
+    incoming = settings.data_dir / "incoming"
+    incoming.mkdir(parents=True, exist_ok=True)
+    tmp = incoming / ".bundle.tmp"
+    tmp.write_bytes(bytes(data))
+    os.replace(tmp, incoming / "bundle.tgz")  # appears whole, never half-written
+    log.info("deploy bundle received (%d bytes)", len(data))
+    return PlainTextResponse("accepted", status_code=202)
+
+
+@app.get("/deploy/log")
+async def deploy_log(request: Request, lines: int = 60):
+    _deployer(request)
+    try:
+        text = DEPLOY_LOG.read_text(errors="replace").splitlines()[-max(1, min(lines, 2000)):]
+    except OSError:
+        return PlainTextResponse("no deploy log yet")
+    return PlainTextResponse("\n".join(text))
 
 
 @app.post("/twilio/voice")
